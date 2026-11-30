@@ -71,6 +71,9 @@ class NetworkAdapterInfo {
     if (ipAddress != null && ipAddress!.isNotEmpty) {
       return '$display ($ipAddress)';
     }
+    if (isWifi && !isUp) {
+      return '$display (Disconnected)';
+    }
     return display;
   }
 

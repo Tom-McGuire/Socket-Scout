@@ -1,12 +1,16 @@
 import 'network_adapter_info.dart';
 
-/// Parsed startup network adapter overrides passed via CLI arguments.
+/// Parsed startup CLI overrides (adapter selection & optional offline PCAP handoff).
 class LaunchAdapterConfig {
-  /// Creates a [LaunchAdapterConfig] with optional [adapterIp] and
-  /// [adapterName] CLI overrides.
-  const LaunchAdapterConfig({this.adapterIp, this.adapterName});
+  /// Creates a [LaunchAdapterConfig] with optional [adapterIp],
+  /// [adapterName], and [openPcapPath] CLI overrides.
+  const LaunchAdapterConfig({
+    this.adapterIp,
+    this.adapterName,
+    this.openPcapPath,
+  });
 
-  /// Parses `--adapter-ip` and `--adapter-name` from CLI [args].
+  /// Parses `--adapter-ip`, `--adapter-name`, and `--open-pcap` from CLI [args].
   ///
   /// Supports both space-separated (`--flag value`) and equals-separated
   /// (`--flag=value`) forms. Unknown flags, trailing flags without values,
@@ -15,6 +19,7 @@ class LaunchAdapterConfig {
   factory LaunchAdapterConfig.fromArgs(List<String> args) {
     String? ip;
     String? name;
+    String? openPcap;
 
     for (var i = 0; i < args.length; i++) {
       final parsedIp = _parseFlag(args, i, '--adapter-ip');
@@ -28,10 +33,21 @@ class LaunchAdapterConfig {
       if (parsedName != null) {
         name = parsedName.value;
         if (parsedName.consumedNext) i++;
+        continue;
+      }
+
+      final parsedPcap = _parseFlag(args, i, '--open-pcap');
+      if (parsedPcap != null) {
+        openPcap = parsedPcap.value;
+        if (parsedPcap.consumedNext) i++;
       }
     }
 
-    return LaunchAdapterConfig(adapterIp: ip, adapterName: name);
+    return LaunchAdapterConfig(
+      adapterIp: ip,
+      adapterName: name,
+      openPcapPath: openPcap,
+    );
   }
 
   /// IPv4 address passed via `--adapter-ip`.
@@ -39,6 +55,13 @@ class LaunchAdapterConfig {
 
   /// Interface name, display name, or label passed via `--adapter-name`.
   final String? adapterName;
+
+  /// Offline PCAP/PCAPNG file path passed via `--open-pcap`.
+  final String? openPcapPath;
+
+  /// Whether an offline PCAP path was provided on startup.
+  bool get hasOpenPcap =>
+      openPcapPath != null && openPcapPath!.trim().isNotEmpty;
 
   /// Whether at least one non-empty adapter override is configured.
   bool get hasOverride =>
@@ -136,12 +159,14 @@ class LaunchAdapterConfig {
       other is LaunchAdapterConfig &&
           runtimeType == other.runtimeType &&
           adapterIp == other.adapterIp &&
-          adapterName == other.adapterName;
+          adapterName == other.adapterName &&
+          openPcapPath == other.openPcapPath;
 
   @override
-  int get hashCode => Object.hash(adapterIp, adapterName);
+  int get hashCode => Object.hash(adapterIp, adapterName, openPcapPath);
 
   @override
-  String toString() =>
-      'LaunchAdapterConfig(adapterIp: $adapterIp, adapterName: $adapterName)';
+  String toString() => openPcapPath != null
+      ? 'LaunchAdapterConfig(adapterIp: $adapterIp, adapterName: $adapterName, openPcapPath: $openPcapPath)'
+      : 'LaunchAdapterConfig(adapterIp: $adapterIp, adapterName: $adapterName)';
 }

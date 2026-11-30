@@ -169,4 +169,72 @@ class ExportService {
 
     return buffer.toString();
   }
+
+  static String wifiNeighborsToCsv(List<WifiNeighborAp> neighbors) {
+    final rows = <List<dynamic>>[
+      [
+        'SSID',
+        'BSSID',
+        'AP Name',
+        'Band',
+        'Channel',
+        'RSSI (dBm)',
+        'Signal (%)',
+        'Quality',
+        'Security',
+        'Vendor',
+        'Connected',
+      ],
+    ];
+
+    for (final n in neighbors) {
+      rows.add([
+        n.ssid ?? '<Hidden SSID>',
+        n.normalizedBssid,
+        n.displayName,
+        n.band.label,
+        n.channel?.toString() ?? '',
+        n.rssiDbm?.toString() ?? '',
+        n.effectiveSignalPercent?.toString() ?? '',
+        n.signalQualityLabel,
+        n.securityType ?? '',
+        n.resolvedVendor ?? '',
+        n.isConnected ? 'Yes' : 'No',
+      ]);
+    }
+
+    return Csv().encode(rows);
+  }
+
+  static String wifiNeighborsToJson(List<WifiNeighborAp> neighbors) {
+    final list = neighbors.map((n) => n.toJson()).toList();
+    return const JsonEncoder.withIndent('  ').convert(list);
+  }
+
+  static String wifiNeighborsToTextReport(List<WifiNeighborAp> neighbors) {
+    final buffer = StringBuffer();
+    buffer.writeln('================================================================');
+    buffer.writeln(' SOCKET SCOUT - NEARBY WI-FI ACCESS POINTS SURVEY REPORT');
+    buffer.writeln(' Generated: ${_dateFormat.format(DateTime.now())}');
+    buffer.writeln(' Total Visible APs: ${neighbors.length}');
+    buffer.writeln('================================================================\n');
+
+    for (int i = 0; i < neighbors.length; i++) {
+      final n = neighbors[i];
+      buffer.writeln('[#${i + 1}] ${n.ssid ?? '<Hidden SSID>'} (${n.band.label})');
+      buffer.writeln('  BSSID (AP MAC):  ${n.normalizedBssid}');
+      if (n.apHostname != null && n.apHostname!.isNotEmpty) {
+        buffer.writeln('  AP Hostname:     ${n.apHostname}');
+      }
+      buffer.writeln('  RF Channel:      ${n.formattedChannel}');
+      buffer.writeln('  Signal (RSSI):   ${n.formattedRssi} (${n.signalQualityLabel})');
+      if (n.securityType != null) {
+        buffer.writeln('  Security:        ${n.securityType}');
+      }
+      buffer.writeln('  Vendor:          ${n.resolvedVendor ?? 'Unknown'}');
+      buffer.writeln('----------------------------------------------------------------');
+    }
+
+    return buffer.toString();
+  }
 }

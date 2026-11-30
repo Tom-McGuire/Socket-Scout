@@ -2,12 +2,27 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../../domain/models/network_adapter_info.dart';
 
+class _WindowsWifiInterfaceInfo {
+  const _WindowsWifiInterfaceInfo({
+    required this.name,
+    this.description,
+    this.macAddress,
+    this.isConnected = false,
+  });
+
+  final String name;
+  final String? description;
+  final String? macAddress;
+  final bool isConnected;
+}
+
 class NetworkAdapterService {
   static Future<List<NetworkAdapterInfo>> getAvailableAdapters() async {
     final adapterMap = <String, NetworkAdapterInfo>{};
 
-    // Detect known Wi-Fi adapter names from OS-specific tools
-    final osWifiNames = await _detectOsWifiAdapterNames();
+    // Detect OS Wi-Fi interfaces (including disconnected ones on Windows & macOS)
+    final osProbe = await _probeOsWifiAdapters();
+    final osWifiNames = osProbe.wifiNames;
 
     // 1. Enumerate standard interfaces with IP addresses via NetworkInterface
     try {
@@ -44,7 +59,7 @@ class NetworkAdapterService {
       debugPrint('NetworkInterface.list enumeration error: $e');
     }
 
-    // 2. Discover unnumbered physical adapters (e.g. newly plugged Ethernet cable or unassociated Wi-Fi)
+    // 2. Discover unnumbered/disconnected physical adapters
     if (Platform.isLinux) {
       try {
         final sysNetDir = Directory('/sys/class/net');
@@ -67,7 +82,7 @@ class NetworkAdapterService {
                 displayName: ifName,
                 ipAddress: null, // No IP assigned yet
                 isLoopback: false,
-                isUp: true,
+                isUp: !kind.isWifiKind,
                 kind: kind,
               );
             }
@@ -76,13 +91,48 @@ class NetworkAdapterService {
       } catch (e) {
         debugPrint('/sys/class/net enumeration error: $e');
       }
+    } else if (Platform.isWindows) {
+      // Include disconnected Windows Wi-Fi adapters reported by `netsh wlan show interfaces`
+      for (final wifi in osProbe.windowsInterfaces) {
+        final alreadyPresent = adapterMap.values.any((existing) {
+          final lower = existing.name.toLowerCase();
+          return lower == wifi.name.toLowerCase() ||
+              (wifi.description != null &&
+                  lower == wifi.description!.toLowerCase());
+        });
+        if (!alreadyPresent) {
+          adapterMap[wifi.name] = NetworkAdapterInfo(
+            name: wifi.name,
+            displayName: wifi.name,
+            ipAddress: null,
+            macAddress: wifi.macAddress,
+            isLoopback: false,
+            isUp: wifi.isConnected,
+            kind: AdapterKind.wifi,
+          );
+        }
+      }
+    } else if (Platform.isMacOS) {
+      // Include disconnected macOS Wi-Fi devices reported by `networksetup -listallhardwareports`
+      for (final device in osProbe.macWifiDevices) {
+        if (!adapterMap.containsKey(device)) {
+          adapterMap[device] = NetworkAdapterInfo(
+            name: device,
+            displayName: '$device (Wi-Fi)',
+            ipAddress: null,
+            isLoopback: false,
+            isUp: false,
+            kind: AdapterKind.wifi,
+          );
+        }
+      }
     }
 
     final result = adapterMap.values.toList();
     // Sort adapters alphabetically by name
     result.sort((a, b) => a.name.compareTo(b.name));
 
-    // Add 'any' interface on Linux/macOS
+    // Add 'any' interface
     result.insert(0, NetworkAdapterInfo.all);
 
     return result;
@@ -98,8 +148,15 @@ class NetworkAdapterService {
     }
   }
 
-  static Future<Set<String>> _detectOsWifiAdapterNames() async {
+  static Future<
+      ({
+        Set<String> wifiNames,
+        List<_WindowsWifiInterfaceInfo> windowsInterfaces,
+        Set<String> macWifiDevices,
+      })> _probeOsWifiAdapters() async {
     final names = <String>{};
+    var windowsIfaces = <_WindowsWifiInterfaceInfo>[];
+    var macDevices = <String>{};
     try {
       if (Platform.isWindows) {
         final res = await Process.run(
@@ -107,7 +164,9 @@ class NetworkAdapterService {
           ['wlan', 'show', 'interfaces'],
         ).timeout(const Duration(milliseconds: 1200));
         if (res.exitCode == 0) {
-          names.addAll(parseWindowsWifiAdapterNames(res.stdout.toString()));
+          final out = res.stdout.toString();
+          names.addAll(parseWindowsWifiAdapterNames(out));
+          windowsIfaces = _parseWindowsWifiInterfacesInternal(out);
         }
       } else if (Platform.isMacOS) {
         final res = await Process.run(
@@ -115,13 +174,18 @@ class NetworkAdapterService {
           ['-listallhardwareports'],
         ).timeout(const Duration(milliseconds: 1200));
         if (res.exitCode == 0) {
-          names.addAll(parseMacOsWifiDevices(res.stdout.toString()));
+          macDevices = parseMacOsWifiDevices(res.stdout.toString());
+          names.addAll(macDevices);
         }
       }
     } catch (e) {
       debugPrint('Wi-Fi adapter OS probe warning: $e');
     }
-    return names;
+    return (
+      wifiNames: names,
+      windowsInterfaces: windowsIfaces,
+      macWifiDevices: macDevices,
+    );
   }
 
   /// Classifies an interface name as wired, wifi, any, or other.
@@ -176,6 +240,74 @@ class NetworkAdapterService {
     return result;
   }
 
+  /// Parses `netsh wlan show interfaces` output into `NetworkAdapterInfo` entries,
+  /// including disconnected Wi-Fi adapters that have no IPv4 address.
+  static List<NetworkAdapterInfo> parseWindowsWifiAdapters(String output) {
+    return _parseWindowsWifiInterfacesInternal(output)
+        .map(
+          (w) => NetworkAdapterInfo(
+            name: w.name,
+            displayName: w.name,
+            ipAddress: null,
+            macAddress: w.macAddress,
+            isLoopback: false,
+            isUp: w.isConnected,
+            kind: AdapterKind.wifi,
+          ),
+        )
+        .toList();
+  }
+
+  static List<_WindowsWifiInterfaceInfo> _parseWindowsWifiInterfacesInternal(
+    String output,
+  ) {
+    final result = <_WindowsWifiInterfaceInfo>[];
+    String? currentName;
+    String? currentDesc;
+    String? currentMac;
+    bool currentConnected = false;
+
+    void flush() {
+      final name = currentName;
+      if (name != null && name.isNotEmpty) {
+        result.add(
+          _WindowsWifiInterfaceInfo(
+            name: name,
+            description: currentDesc,
+            macAddress: currentMac,
+            isConnected: currentConnected,
+          ),
+        );
+      }
+    }
+
+    for (final rawLine in output.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      final sepIdx = line.indexOf(':');
+      if (sepIdx <= 0) continue;
+      final key = line.substring(0, sepIdx).trim().toLowerCase();
+      final val = line.substring(sepIdx + 1).trim();
+
+      if (key == 'name') {
+        flush();
+        currentName = val;
+        currentDesc = null;
+        currentMac = null;
+        currentConnected = false;
+      } else if (key == 'description') {
+        currentDesc = val;
+      } else if (key == 'physical address') {
+        currentMac = val;
+      } else if (key == 'state') {
+        currentConnected = val.toLowerCase() == 'connected';
+      }
+    }
+    flush();
+
+    return result;
+  }
+
   /// Parses `networksetup -listallhardwareports` output and returns Device names (e.g. `en0`)
   /// associated with `Wi-Fi` or `AirPort` hardware ports.
   static Set<String> parseMacOsWifiDevices(String output) {
@@ -209,4 +341,8 @@ class NetworkAdapterService {
     }
     return result;
   }
+}
+
+extension on AdapterKind {
+  bool get isWifiKind => this == AdapterKind.wifi;
 }

@@ -45,6 +45,10 @@ class LldpDissector {
     String? linkAggregation;
     int? mtu;
     String? duplex;
+    int? linkSpeedMbps;
+    bool? isHalfDuplex;
+    String? advertisedCapabilities;
+    String? operationalMauType;
 
     final rawTlvs = <TlvRecord>[];
     int offset = payloadOffset;
@@ -195,7 +199,32 @@ class LldpDissector {
                     final supported = (autoNeg & 0x01) != 0;
                     final enabled = (autoNeg & 0x02) != 0;
                     duplex = enabled ? 'Auto-Negotiation Enabled' : 'Fixed Duplex';
-                    description = 'IEEE 802.3 MAC/PHY (AutoNeg: sup=$supported, en=$enabled)';
+
+                    if (orgPayload.length >= 3) {
+                      final pmdCaps = (orgPayload[1] << 8) | orgPayload[2];
+                      final capsList = _decodePmdAdvertisedCapabilities(pmdCaps);
+                      if (capsList.isNotEmpty) {
+                        advertisedCapabilities = capsList.join(', ');
+                      }
+                    }
+
+                    if (orgPayload.length >= 5) {
+                      final mauType = (orgPayload[3] << 8) | orgPayload[4];
+                      final mauInfo = _decodeOperationalMauType(mauType);
+                      operationalMauType = mauInfo.label;
+                      linkSpeedMbps = mauInfo.speedMbps;
+                      isHalfDuplex = mauInfo.isHalfDuplex;
+                      duplex = mauInfo.label;
+                    }
+
+                    final descParts = <String>[
+                      'AutoNeg: sup=$supported, en=$enabled',
+                      if (advertisedCapabilities != null)
+                        'Advertised: $advertisedCapabilities',
+                      if (operationalMauType != null)
+                        'Operational MAU: $operationalMauType',
+                    ];
+                    description = 'IEEE 802.3 MAC/PHY (${descParts.join(' | ')})';
                   }
                   break;
                 case 2: // Power Via MDI (PoE)
@@ -286,6 +315,10 @@ class LldpDissector {
       linkAggregation: linkAggregation,
       mtu: mtu,
       duplex: duplex,
+      linkSpeedMbps: linkSpeedMbps,
+      isHalfDuplex: isHalfDuplex,
+      advertisedCapabilities: advertisedCapabilities,
+      operationalMauType: operationalMauType,
       rawTlvs: rawTlvs,
       rawHex: rawHex,
       rawBytes: packet,
@@ -318,6 +351,50 @@ class LldpDissector {
     if ((caps & 0x0040) != 0) list.add('DOCSIS Cable Device');
     if ((caps & 0x0080) != 0) list.add('Station Only');
     return list;
+  }
+
+  /// Decodes RFC 3636 / IEEE 802.3 PMD Auto-Negotiation Advertised Capability bitmask.
+  static List<String> _decodePmdAdvertisedCapabilities(int pmdCaps) {
+    final list = <String>[];
+    if ((pmdCaps & 0x8000) != 0) list.add('10BASE-T HD');
+    if ((pmdCaps & 0x4000) != 0) list.add('10BASE-T FD');
+    if ((pmdCaps & 0x2000) != 0) list.add('100BASE-TX HD');
+    if ((pmdCaps & 0x1000) != 0) list.add('100BASE-TX FD');
+    if ((pmdCaps & 0x0008) != 0) list.add('1000BASE-X HD');
+    if ((pmdCaps & 0x0004) != 0) list.add('1000BASE-X FD');
+    if ((pmdCaps & 0x0002) != 0) list.add('1000BASE-T HD');
+    if ((pmdCaps & 0x0001) != 0) list.add('1000BASE-T FD');
+    return list;
+  }
+
+  /// Decodes IANA MAU-MIB (`dot3MauType`) Operational MAU Type value.
+  static ({String label, int? speedMbps, bool? isHalfDuplex})
+      _decodeOperationalMauType(int mauType) {
+    switch (mauType) {
+      case 5:
+      case 10:
+        return (label: '10BASE-T Half-Duplex', speedMbps: 10, isHalfDuplex: true);
+      case 11:
+        return (label: '10BASE-T Full-Duplex', speedMbps: 10, isHalfDuplex: false);
+      case 15:
+        return (label: '100BASE-TX Half-Duplex', speedMbps: 100, isHalfDuplex: true);
+      case 16:
+        return (label: '100BASE-TX Full-Duplex', speedMbps: 100, isHalfDuplex: false);
+      case 24:
+        return (label: '1000BASE-LX Full-Duplex', speedMbps: 1000, isHalfDuplex: false);
+      case 26:
+        return (label: '1000BASE-SX Full-Duplex', speedMbps: 1000, isHalfDuplex: false);
+      case 29:
+        return (label: '1000BASE-T Half-Duplex', speedMbps: 1000, isHalfDuplex: true);
+      case 30:
+        return (label: '1000BASE-T Full-Duplex', speedMbps: 1000, isHalfDuplex: false);
+      case 36:
+        return (label: '10GBASE-SR Full-Duplex', speedMbps: 10000, isHalfDuplex: false);
+      case 40:
+        return (label: '10GBASE-T Full-Duplex', speedMbps: 10000, isHalfDuplex: false);
+      default:
+        return (label: 'MAU Type $mauType', speedMbps: null, isHalfDuplex: null);
+    }
   }
 
   static String _extractModelFromDescription(String desc) {

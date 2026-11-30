@@ -299,5 +299,57 @@ Wi-Fi:
       await sub2.cancel();
       service.dispose();
     });
+
+    test('scans nearby APs on Windows even when Wi-Fi adapter is disconnected', () async {
+      const disconnectedInterfaces = '''
+There is 1 interface on the system:
+
+    Name                   : Wi-Fi
+    Description            : Intel(R) Wi-Fi 6E AX211 160MHz
+    Physical address       : aa:bb:cc:dd:ee:ff
+    State                  : disconnected
+''';
+      const nearbyNetworks = '''
+SSID 1 : OFFICE-CORP
+    Network type            : Infrastructure
+    Authentication          : WPA3-Enterprise
+    BSSID 1                 : 00:18:0a:44:55:66
+         Signal             : 24%
+         Band               : 5 GHz
+         Channel            : 36
+SSID 2 : GUEST-LOBBY
+    Network type            : Infrastructure
+    Authentication          : WPA2-Personal
+    BSSID 1                 : 24:5a:4c:11:22:33
+         Signal             : 82%
+         Band               : 2.4 GHz
+         Channel            : 6
+''';
+
+      final service = WifiDiscoveryService(
+        platformOverride: 'windows',
+        processRunner: (exe, args) async {
+          if (exe == 'netsh' && args.contains('interfaces')) {
+            return ProcessResult(0, 0, disconnectedInterfaces, '');
+          }
+          if (exe == 'netsh' && args.contains('networks')) {
+            return ProcessResult(0, 0, nearbyNetworks, '');
+          }
+          return ProcessResult(0, 1, '', '');
+        },
+      );
+
+      final result = await service.pollOnce(interfaceName: 'Wi-Fi');
+      expect(result.isConnected, isFalse);
+      expect(result.discovery, isNull);
+      expect(result.error, isNull);
+      expect(result.nearbyAps.length, 2);
+      expect(service.latestNearbyAps.length, 2);
+      expect(service.latestNearbyAps.first.ssid, 'GUEST-LOBBY');
+      expect(service.latestNearbyAps.last.ssid, 'OFFICE-CORP');
+      expect(service.latestNearbyAps.last.signalQualityLabel, 'Weak');
+
+      service.dispose();
+    });
   });
 }

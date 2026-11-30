@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../domain/models/network_adapter_info.dart';
 import '../../../theme/app_theme.dart';
 import '../view_models/socket_scout_view_model.dart';
@@ -20,13 +21,36 @@ class Tier1TopControlBar extends StatelessWidget {
   final GlobalKey? zone2Key;
   final GlobalKey? zone3Key;
 
+  static final Uri _userManualUri = Uri.parse(
+    'https://github.com/Tom-McGuire/Socket-Scout/blob/main/USER_MANUAL.pdf',
+  );
+
+  Future<void> _openUserManual(BuildContext context) async {
+    bool ok = false;
+    try {
+      ok = await launchUrl(
+        _userManualUri,
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not open $_userManualUri in browser.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<SocketScoutViewModel>();
     final isDemo = vm.isDemoMode;
     final isWifi = vm.isWifiMode;
     final hasItems = isWifi
-        ? vm.totalWifiDiscoveriesCount > 0
+        ? (vm.totalWifiDiscoveriesCount > 0 || vm.totalNearbyWifiApsCount > 0)
         : vm.totalDiscoveriesCount > 0;
 
     return Container(
@@ -460,6 +484,18 @@ class Tier1TopControlBar extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'User Manual (PDF)',
+            icon: Icon(
+              Icons.help_outline,
+              size: 18,
+              color: AppTheme.textSecondary,
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            onPressed: () => _openUserManual(context),
           ),
         ],
       ),

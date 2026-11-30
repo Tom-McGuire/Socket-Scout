@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:socket_scout/data/repositories/switch_discovery_repository.dart'
 import 'package:socket_scout/data/services/database/switch_database_service.dart';
 import 'package:socket_scout/data/services/export/export_service.dart';
 import 'package:socket_scout/data/services/network/network_adapter_service.dart';
+import 'package:socket_scout/data/services/wifi/wifi_discovery_service.dart';
 import 'package:socket_scout/domain/models/network_adapter_info.dart';
 import 'package:socket_scout/domain/models/wifi_ap_discovery.dart';
 import 'package:socket_scout/ui/features/scout/view_models/socket_scout_view_model.dart';
@@ -57,10 +59,19 @@ void main() {
       const winOut = '''
     Name                   : Wi-Fi
     Description            : Intel(R) Wi-Fi 6E AX211 160MHz
+    Physical address       : aa:bb:cc:dd:ee:ff
+    State                  : disconnected
 ''';
       final winNames = NetworkAdapterService.parseWindowsWifiAdapterNames(winOut);
       expect(winNames, contains('Wi-Fi'));
       expect(winNames, contains('Intel(R) Wi-Fi 6E AX211 160MHz'));
+
+      final winAdapters = NetworkAdapterService.parseWindowsWifiAdapters(winOut);
+      expect(winAdapters.length, 1);
+      expect(winAdapters.first.name, 'Wi-Fi');
+      expect(winAdapters.first.isWifi, isTrue);
+      expect(winAdapters.first.isUp, isFalse);
+      expect(winAdapters.first.label, 'Wi-Fi (Disconnected)');
 
       const macOut = '''
 Hardware Port: Ethernet Adapter (en4)
@@ -312,6 +323,95 @@ Ethernet Address: aa:bb:cc:dd:ee:ff
 
         expect(find.text('Wi-Fi Access Point Scout (BSSID / RF)'), findsOneWidget);
         expect(find.text('AP-FL3-ENG-655'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'supports disconnected Wi-Fi adapter survey mode and SSID visibility filtering',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1920, 1080);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final dbService = SwitchDatabaseService()..initInMemory();
+        final wifiService = WifiDiscoveryService(
+          platformOverride: 'windows',
+          processRunner: (exe, args) async {
+            if (exe == 'netsh' && args.contains('interfaces')) {
+              return ProcessResult(
+                0,
+                0,
+                'Name : Wi-Fi\nState : disconnected\n',
+                '',
+              );
+            }
+            if (exe == 'netsh' && args.contains('networks')) {
+              return ProcessResult(
+                0,
+                0,
+                '''
+SSID 1 : OFFICE-5G
+    Authentication          : WPA3-Enterprise
+    BSSID 1                 : 00:18:0a:44:55:66
+         Signal             : 28%
+         Band               : 5 GHz
+         Channel            : 36
+''',
+                '',
+              );
+            }
+            return ProcessResult(0, 1, '', '');
+          },
+        );
+        final repo = SwitchDiscoveryRepository(
+          dbService: dbService,
+          wifiService: wifiService,
+          sharedDb: SharedDeviceDatabase.instance,
+        );
+
+        const disconnectedWifi = NetworkAdapterInfo(
+          name: 'Wi-Fi',
+          displayName: 'Wi-Fi',
+          isUp: false,
+          kind: AdapterKind.wifi,
+        );
+
+        final vm = SocketScoutViewModel(
+          repository: repo,
+          initialAdapters: const [disconnectedWifi],
+        );
+        addTearDown(vm.dispose);
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<SocketScoutViewModel>.value(
+            value: vm,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme(),
+              home: const SocketScoutScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Wi-Fi (Disconnected)'), findsOneWidget);
+
+        await vm.startListening();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Nearby Wi-Fi Survey Mode'), findsOneWidget);
+        expect(find.text('OFFICE-5G'), findsOneWidget);
+        expect(find.text('Weak'), findsOneWidget);
+
+        // Search for an expected SSID that is NOT broadcasting
+        vm.setSearchQuery('MISSING-CORP-WIFI');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('No visible Access Points match "MISSING-CORP-WIFI"'),
+          findsOneWidget,
+        );
+
+        await vm.stopListening();
+        await tester.pumpAndSettle();
       },
     );
   });

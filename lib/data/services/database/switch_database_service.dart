@@ -56,6 +56,10 @@ class SwitchDatabaseService {
         link_aggregation TEXT,
         mtu INTEGER,
         duplex TEXT,
+        link_speed_mbps INTEGER,
+        is_half_duplex INTEGER,
+        advertised_capabilities TEXT,
+        operational_mau_type TEXT,
         vtp_domain TEXT,
         raw_tlvs TEXT,
         raw_hex TEXT,
@@ -68,6 +72,16 @@ class SwitchDatabaseService {
     try {
       _db!.execute('ALTER TABLE switch_discoveries ADD COLUMN is_demo INTEGER DEFAULT 0;');
     } catch (_) {}
+    for (final col in [
+      'link_speed_mbps INTEGER',
+      'is_half_duplex INTEGER',
+      'advertised_capabilities TEXT',
+      'operational_mau_type TEXT',
+    ]) {
+      try {
+        _db!.execute('ALTER TABLE switch_discoveries ADD COLUMN $col;');
+      } catch (_) {}
+    }
 
     _db!.execute('''
       CREATE TABLE IF NOT EXISTS wifi_ap_discoveries (
@@ -107,8 +121,9 @@ class SwitchDatabaseService {
         timestamp_ms, protocol, switch_hostname, port_id, switch_model,
         port_description, vlan_id, vlan_name, management_ip, chassis_id,
         ttl, capabilities, power_mdi, link_aggregation, mtu,
-        duplex, vtp_domain, raw_tlvs, raw_hex, interface_name, is_demo
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        duplex, link_speed_mbps, is_half_duplex, advertised_capabilities,
+        operational_mau_type, vtp_domain, raw_tlvs, raw_hex, interface_name, is_demo
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''');
 
     try {
@@ -130,6 +145,10 @@ class SwitchDatabaseService {
         map['link_aggregation'],
         map['mtu'],
         map['duplex'],
+        map['link_speed_mbps'],
+        map['is_half_duplex'],
+        map['advertised_capabilities'],
+        map['operational_mau_type'],
         map['vtp_domain'],
         map['raw_tlvs'],
         map['raw_hex'],

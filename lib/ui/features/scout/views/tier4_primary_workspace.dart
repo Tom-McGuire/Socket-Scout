@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../../../data/services/suite/ip_switcher_handoff_service.dart';
 import '../../../../domain/models/switch_port_discovery.dart';
 import '../../../theme/app_theme.dart';
 import '../view_models/socket_scout_view_model.dart';
@@ -227,6 +228,46 @@ class Tier4PrimaryWorkspace extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (item.hasLinkDegradationWarning) ...[
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message:
+                                  'Degraded Ethernet link speed or Half-Duplex detected. Check patch cable or switch port auto-negotiation.',
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.warning.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: AppTheme.warning.withValues(alpha: 0.65),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.warning_amber_rounded,
+                                      size: 11,
+                                      color: AppTheme.warning,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      item.linkWarningLabel ?? 'DEGRADED LINK',
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 0.4,
+                                        color: AppTheme.warning,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -301,16 +342,69 @@ class Tier4PrimaryWorkspace extends StatelessWidget {
                   valueColor: _vlanColor,
                 ),
 
-                // Management IP
+                // Management IP + One-Click IP-Switcher Subnet Handoff (Issue #4)
                 if (item.managementIp != null)
-                  _buildHeroAttribute(
-                    icon: Icons.language,
-                    label: 'Management IP',
-                    value: item.managementIp!,
-                    valueColor: _mgmtIpColor,
-                    isMonospace: true,
-                    canCopy: true,
-                    context: context,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildHeroAttribute(
+                        icon: Icons.language,
+                        label: 'Management IP',
+                        value: item.managementIp!,
+                        valueColor: _mgmtIpColor,
+                        isMonospace: true,
+                        canCopy: true,
+                        context: context,
+                      ),
+                      if (IpSwitcherHandoffService.isValidIpv4(
+                        item.managementIp,
+                      )) ...[
+                        const SizedBox(width: 8),
+                        Tooltip(
+                          message:
+                              'Open IP Profile Switcher pre-loaded with ${IpSwitcherHandoffService.deriveSubnetCidr(item.managementIp)}${item.vlanId != null ? ' (VLAN ${item.vlanId})' : ''}',
+                          child: InkWell(
+                            onTap: () =>
+                                _launchIpSwitcherHandoff(context, item),
+                            borderRadius: BorderRadius.circular(4),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryAccent
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: AppTheme.primaryAccent
+                                      .withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.tune,
+                                    size: 11,
+                                    color: AppTheme.primaryAccent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Configure NIC for Subnet',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryAccent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
 
                 // Chassis MAC
@@ -904,6 +998,47 @@ class Tier4PrimaryWorkspace extends StatelessWidget {
           break;
       }
     });
+  }
+
+  Future<void> _launchIpSwitcherHandoff(
+    BuildContext context,
+    SwitchPortDiscovery item,
+  ) async {
+    final result = await IpSwitcherHandoffService.launchForDiscovery(item);
+    if (!context.mounted) return;
+
+    if (result.launched) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Launched IP-Switcher for ${result.subnetCidr}'
+            '${item.vlanId != null ? ' (VLAN ${item.vlanId})' : ''}',
+          ),
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.errorMessage ?? 'Could not launch IP-Switcher.',
+          ),
+          action: result.arguments.isNotEmpty
+              ? SnackBarAction(
+                  label: 'Copy CLI',
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(text: result.commandPreview),
+                    );
+                  },
+                )
+              : null,
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _showCopySnackBar(BuildContext context, String message) {

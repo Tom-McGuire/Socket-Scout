@@ -108,4 +108,38 @@ class DiscoveryFilter {
 
     return true;
   }
+
+  bool matchesWifiNeighbor(WifiNeighborAp item) {
+    if (wifiBand != null && item.band != wifiBand) {
+      return false;
+    }
+
+    final query = searchQuery.trim().toLowerCase();
+    if (query.isNotEmpty) {
+      final matchesDisplay = item.displayName.toLowerCase().contains(query);
+      final matchesSsid = (item.ssid ?? '').toLowerCase().contains(query);
+      final matchesBssid = item.normalizedBssid.toLowerCase().contains(query);
+      final matchesVendor =
+          item.resolvedVendor?.toLowerCase().contains(query) ?? false;
+      final matchesApHost =
+          item.apHostname?.toLowerCase().contains(query) ?? false;
+      final matchesBand = item.band.label.toLowerCase().contains(query);
+      final matchesChannel = item.channel?.toString().contains(query) ?? false;
+      final matchesSecurity =
+          item.securityType?.toLowerCase().contains(query) ?? false;
+
+      if (!matchesDisplay &&
+          !matchesSsid &&
+          !matchesBssid &&
+          !matchesVendor &&
+          !matchesApHost &&
+          !matchesBand &&
+          !matchesChannel &&
+          !matchesSecurity) {
+        return false;
+      }
+    }
+
+    return true;
+  }
 }

@@ -307,7 +307,29 @@ class _Tier5DetailInspectorState extends State<Tier5DetailInspector>
             _buildFieldCard('Link Aggregation (LAG)', item.linkAggregation!),
           if (item.mtu != null)
             _buildFieldCard('MTU / Max Frame', '${item.mtu} bytes'),
-          if (item.duplex != null) _buildFieldCard('Duplex / PHY', item.duplex!),
+          if (item.duplex != null)
+            _buildFieldCard(
+              'Duplex / PHY',
+              item.duplex!,
+              highlightColor:
+                  item.hasLinkDegradationWarning ? AppTheme.warning : null,
+            ),
+          if (item.advertisedCapabilities != null &&
+              item.advertisedCapabilities!.isNotEmpty)
+            _buildFieldCard(
+              'Advertised Capabilities',
+              item.advertisedCapabilities!,
+              isSelectable: true,
+            ),
+          if (item.operationalMauType != null &&
+              item.operationalMauType!.isNotEmpty)
+            _buildFieldCard(
+              'Operational MAU Type',
+              item.operationalMauType!,
+              isSelectable: true,
+              highlightColor:
+                  item.hasLinkDegradationWarning ? AppTheme.warning : null,
+            ),
           if (item.vtpDomain != null)
             _buildFieldCard('VTP Domain', item.vtpDomain!),
           _buildFieldCard('Ingress Adapter', item.interfaceName, isMono: true),
@@ -951,7 +973,9 @@ class _Tier5DetailInspectorState extends State<Tier5DetailInspector>
             // Total Discoveries
             Text(
               isWifi
-                  ? 'Showing ${vm.wifiDiscoveries.length} of ${vm.totalWifiDiscoveriesCount} AP associations'
+                  ? (vm.totalWifiDiscoveriesCount > 0
+                      ? 'Showing ${vm.wifiDiscoveries.length} of ${vm.totalWifiDiscoveriesCount} AP associations'
+                      : 'Showing ${vm.nearbyWifiAps.length} of ${vm.totalNearbyWifiApsCount} nearby APs')
                   : 'Showing ${vm.discoveries.length} of ${vm.totalDiscoveriesCount} switch announcements',
               style: TextStyle(
                 fontSize: 11,

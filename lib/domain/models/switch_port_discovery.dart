@@ -62,6 +62,10 @@ class SwitchPortDiscovery {
     this.linkAggregation,
     this.mtu,
     this.duplex,
+    this.linkSpeedMbps,
+    this.isHalfDuplex,
+    this.advertisedCapabilities,
+    this.operationalMauType,
     this.vtpDomain,
     this.rawTlvs = const [],
     this.rawHex = '',
@@ -87,6 +91,10 @@ class SwitchPortDiscovery {
   final String? linkAggregation;
   final int? mtu;
   final String? duplex;
+  final int? linkSpeedMbps;
+  final bool? isHalfDuplex;
+  final String? advertisedCapabilities;
+  final String? operationalMauType;
   final String? vtpDomain;
   final List<TlvRecord> rawTlvs;
   final String rawHex;
@@ -105,6 +113,41 @@ class SwitchPortDiscovery {
       return 'VLAN $vlanId ($vlanName)';
     }
     return 'VLAN $vlanId';
+  }
+
+  /// True when IEEE 802.3 MAC/PHY or CDP duplex telemetry indicates a degraded
+  /// link (`< 1000 Mbps` or `Half-Duplex`).
+  bool get hasLinkDegradationWarning {
+    if (isHalfDuplex == true) return true;
+    if (linkSpeedMbps != null && linkSpeedMbps! < 1000) return true;
+    final d = duplex?.toLowerCase() ?? '';
+    if (d.contains('half')) return true;
+    if (RegExp(r'\b(10|100)\s*mbps\b', caseSensitive: false).hasMatch(d) ||
+        RegExp(r'\b(10|100)base', caseSensitive: false).hasMatch(d)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Concise label for the Hero Card amber link degradation warning badge.
+  String? get linkWarningLabel {
+    if (!hasLinkDegradationWarning) return null;
+    if (operationalMauType != null && operationalMauType!.isNotEmpty) {
+      return 'DEGRADED LINK: $operationalMauType';
+    }
+    final parts = <String>[];
+    if (linkSpeedMbps != null) parts.add('${linkSpeedMbps}Mbps');
+    if (isHalfDuplex == true ||
+        (duplex?.toLowerCase().contains('half') ?? false)) {
+      parts.add('Half-Duplex');
+    }
+    if (parts.isNotEmpty) {
+      return 'DEGRADED LINK: ${parts.join(' ')}';
+    }
+    if (duplex != null && duplex!.isNotEmpty) {
+      return 'DEGRADED LINK: $duplex';
+    }
+    return 'DEGRADED LINK';
   }
 
   /// Resolves the canonical 6-byte MAC address of the switch from either
@@ -170,6 +213,10 @@ class SwitchPortDiscovery {
     String? linkAggregation,
     int? mtu,
     String? duplex,
+    int? linkSpeedMbps,
+    bool? isHalfDuplex,
+    String? advertisedCapabilities,
+    String? operationalMauType,
     String? vtpDomain,
     List<TlvRecord>? rawTlvs,
     String? rawHex,
@@ -195,6 +242,11 @@ class SwitchPortDiscovery {
       linkAggregation: linkAggregation ?? this.linkAggregation,
       mtu: mtu ?? this.mtu,
       duplex: duplex ?? this.duplex,
+      linkSpeedMbps: linkSpeedMbps ?? this.linkSpeedMbps,
+      isHalfDuplex: isHalfDuplex ?? this.isHalfDuplex,
+      advertisedCapabilities:
+          advertisedCapabilities ?? this.advertisedCapabilities,
+      operationalMauType: operationalMauType ?? this.operationalMauType,
       vtpDomain: vtpDomain ?? this.vtpDomain,
       rawTlvs: rawTlvs ?? this.rawTlvs,
       rawHex: rawHex ?? this.rawHex,
@@ -223,6 +275,10 @@ class SwitchPortDiscovery {
       'link_aggregation': linkAggregation,
       'mtu': mtu,
       'duplex': duplex,
+      'link_speed_mbps': linkSpeedMbps,
+      'is_half_duplex': isHalfDuplex == null ? null : (isHalfDuplex! ? 1 : 0),
+      'advertised_capabilities': advertisedCapabilities,
+      'operational_mau_type': operationalMauType,
       'vtp_domain': vtpDomain,
       'raw_tlvs': jsonEncode(rawTlvs.map((t) => t.toMap()).toList()),
       'raw_hex': rawHex,
@@ -279,6 +335,12 @@ class SwitchPortDiscovery {
       linkAggregation: map['link_aggregation'] as String?,
       mtu: map['mtu'] as int?,
       duplex: map['duplex'] as String?,
+      linkSpeedMbps: map['link_speed_mbps'] as int?,
+      isHalfDuplex: map['is_half_duplex'] == null
+          ? null
+          : (map['is_half_duplex'] as int) == 1,
+      advertisedCapabilities: map['advertised_capabilities'] as String?,
+      operationalMauType: map['operational_mau_type'] as String?,
       vtpDomain: map['vtp_domain'] as String?,
       rawTlvs: tlvs,
       rawHex: map['raw_hex'] as String? ?? '',

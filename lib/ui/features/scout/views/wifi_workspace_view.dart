@@ -54,8 +54,15 @@ class WifiWorkspaceView extends StatelessWidget {
     final vm = context.watch<SocketScoutViewModel>();
     final items = vm.wifiDiscoveries;
 
-    if (items.isEmpty) {
+    if (items.isEmpty && vm.totalWifiDiscoveriesCount == 0) {
+      if (vm.totalNearbyWifiApsCount > 0) {
+        return _buildDisconnectedSurveyView(context, vm);
+      }
       return _buildEmptyState(context, vm);
+    }
+
+    if (items.isEmpty) {
+      return _buildNoFilterMatchesState(context, vm);
     }
 
     final heroItem = vm.selectedWifiDiscovery ?? vm.latestWifiDiscovery;
@@ -616,8 +623,8 @@ class WifiWorkspaceView extends StatelessWidget {
             width: 520,
             child: Text(
               isListening
-                  ? 'Polling ${vm.selectedAdapter?.name ?? 'Wi-Fi adapter'} for associated Access Point BSSID, RF band/channel, RSSI signal strength, and roaming changes...'
-                  : 'Connect ${vm.selectedAdapter?.name ?? 'your Wi-Fi adapter'} to a wireless network and click "Start Scouting" to identify the connected Access Point, or load built-in Wi-Fi demo presets.',
+                  ? 'Polling ${vm.selectedAdapter?.name ?? 'Wi-Fi adapter'} for associated Access Point BSSID and nearby visible Wi-Fi networks...'
+                  : 'Click "Start Scouting" to identify your connected Access Point — or scan nearby Wi-Fi networks & signal strength even when disconnected. You can also load built-in Wi-Fi demo presets.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
@@ -850,5 +857,505 @@ class WifiWorkspaceView extends StatelessWidget {
         duration: const Duration(seconds: 2),
       ),
     );
+  }
+
+  Widget _buildDisconnectedSurveyView(
+    BuildContext context,
+    SocketScoutViewModel vm,
+  ) {
+    final nearby = vm.nearbyWifiAps;
+    final total = vm.totalNearbyWifiApsCount;
+    final query = vm.filter.searchQuery.trim();
+
+    return Column(
+      children: [
+        // Disconnected Survey Summary Banner Card
+        Container(
+          key: heroCardKey,
+          margin: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: AppTheme.warning.withValues(alpha: 0.5),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.warning.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppTheme.warning.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Icon(
+                  Icons.wifi_find,
+                  size: 22,
+                  color: AppTheme.warning,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Nearby Wi-Fi Survey Mode',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.warning.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: AppTheme.warning.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Text(
+                            'NOT CONNECTED',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                              color: AppTheme.warning,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Adapter ${vm.selectedAdapter?.name ?? 'Wi-Fi'} is not associated with a network. '
+                      'Showing $total visible nearby Access Points sorted by signal strength — use the search bar to check if an expected SSID is reachable.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryAccent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppTheme.primaryAccent.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'VISIBLE APs',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.6,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${nearby.length} / $total',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Nearby APs Table or No-Match Diagnostic
+        Expanded(
+          child: nearby.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.signal_wifi_off,
+                        size: 40,
+                        color: AppTheme.warning,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        query.isNotEmpty
+                            ? 'No visible Access Points match "$query"'
+                            : 'No visible Access Points match the active band filter',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'No nearby AP is broadcasting this network on the selected band, or its signal is too weak to detect.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: () => vm.clearFilters(),
+                        icon: const Icon(Icons.filter_alt_off, size: 15),
+                        label: const Text('Clear Filters'),
+                      ),
+                    ],
+                  ),
+                )
+              : Column(
+                  key: historyTableKey,
+                  children: [
+                    _buildNearbyTableHeader(context),
+                    Expanded(
+                      child: Container(
+                        color: AppTheme.surface,
+                        child: ListView.separated(
+                          itemCount: nearby.length,
+                          separatorBuilder: (ctx, idx) =>
+                              Divider(height: 1, color: AppTheme.border),
+                          itemBuilder: (ctx, idx) =>
+                              _buildNearbyTableRow(context, vm, nearby[idx]),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNoFilterMatchesState(
+    BuildContext context,
+    SocketScoutViewModel vm,
+  ) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.filter_alt_off, size: 40, color: AppTheme.textMuted),
+          const SizedBox(height: 12),
+          Text(
+            'No Access Points match your active filters',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => vm.clearFilters(),
+            icon: const Icon(Icons.clear_all, size: 15),
+            label: const Text('Clear All Filters'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNearbyTableHeader(BuildContext context) {
+    final headerStyle = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.bold,
+      letterSpacing: 0.6,
+      color: AppTheme.textSecondary,
+    );
+
+    return Container(
+      height: 30,
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceHigh,
+        border: Border(
+          top: BorderSide(color: AppTheme.border),
+          bottom: BorderSide(color: AppTheme.border),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          SizedBox(width: 75, child: Text('BAND', style: headerStyle)),
+          SizedBox(width: 190, child: Text('SSID', style: headerStyle)),
+          SizedBox(width: 165, child: Text('BSSID / AP NAME', style: headerStyle)),
+          SizedBox(width: 85, child: Text('CHANNEL', style: headerStyle)),
+          SizedBox(width: 130, child: Text('SIGNAL (RSSI)', style: headerStyle)),
+          SizedBox(width: 90, child: Text('QUALITY', style: headerStyle)),
+          SizedBox(width: 140, child: Text('SECURITY', style: headerStyle)),
+          Expanded(child: Text('VENDOR', style: headerStyle)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNearbyTableRow(
+    BuildContext context,
+    SocketScoutViewModel vm,
+    WifiNeighborAp item,
+  ) {
+    final bColor = bandColor(item.band);
+    final sigColor = rssiColor(item.rssiDbm);
+
+    return InkWell(
+      onSecondaryTapUp: (details) =>
+          _showNearbyContextMenu(context, vm, item, details.globalPosition),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 75,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: bColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: bColor.withValues(alpha: 0.3)),
+                  ),
+                  child: Text(
+                    item.band.label,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: bColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 190,
+              child: Text(
+                item.ssid ?? '<Hidden SSID>',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryAccent,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            SizedBox(
+              width: 165,
+              child: Text(
+                item.displayName,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  color: AppTheme.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            SizedBox(
+              width: 85,
+              child: Text(
+                item.channel != null ? 'Ch ${item.channel}' : '—',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 130,
+              child: Text(
+                item.formattedRssi,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: sigColor,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 90,
+              child: Text(
+                item.signalQualityLabel,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: sigColor,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 140,
+              child: Text(
+                item.securityType ?? '—',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.textSecondary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Expanded(
+              child: Text(
+                item.resolvedVendor ?? 'Unknown',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.textSecondary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showNearbyContextMenu(
+    BuildContext context,
+    SocketScoutViewModel vm,
+    WifiNeighborAp item,
+    Offset position,
+  ) {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(position.dx, position.dy, 0, 0),
+        Rect.fromLTWH(0, 0, overlay.size.width, overlay.size.height),
+      ),
+      color: AppTheme.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: AppTheme.border),
+      ),
+      items: [
+        PopupMenuItem(
+          value: 'edit_shared',
+          child: Row(
+            children: [
+              Icon(Icons.bookmark_add_outlined,
+                  size: 16, color: AppTheme.success),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Add AP to Device Library (${item.normalizedBssid})...',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppTheme.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'copy_ssid',
+          child: Row(
+            children: [
+              Icon(Icons.wifi, size: 15, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              Text(
+                'Copy SSID (${item.ssid ?? '<Hidden SSID>'})',
+                style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'copy_bssid',
+          child: Row(
+            children: [
+              Icon(Icons.fingerprint, size: 15, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              Text(
+                'Copy BSSID (${item.normalizedBssid})',
+                style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'copy_rssi',
+          child: Row(
+            children: [
+              Icon(Icons.signal_wifi_4_bar,
+                  size: 15, color: AppTheme.textSecondary),
+              const SizedBox(width: 10),
+              Text(
+                'Copy Signal (${item.formattedRssi})',
+                style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ).then((value) {
+      if (value == null || !context.mounted) return;
+      if (value == 'edit_shared') {
+        final synthetic = WifiApDiscovery(
+          timestamp: DateTime.now(),
+          interfaceName: vm.selectedAdapter?.name ?? 'Wi-Fi',
+          ssid: item.ssid ?? '<Hidden SSID>',
+          bssid: item.normalizedBssid,
+          vendor: item.resolvedVendor,
+          apHostname: item.apHostname,
+          band: item.band,
+          channel: item.channel,
+          frequencyMhz: item.frequencyMhz,
+          rssiDbm: item.rssiDbm,
+          signalPercent: item.signalPercent,
+          securityType: item.securityType,
+        );
+        EditDeviceDialog.showForWifiDiscovery(
+          context,
+          synthetic,
+          onSaved: vm.notifyDeviceUpdated,
+        );
+      } else if (value == 'copy_ssid') {
+        _copyText(context, item.ssid ?? '<Hidden SSID>', 'SSID');
+      } else if (value == 'copy_bssid') {
+        _copyText(context, item.normalizedBssid, 'BSSID');
+      } else if (value == 'copy_rssi') {
+        _copyText(context, item.formattedRssi, 'Signal');
+      }
+    });
   }
 }

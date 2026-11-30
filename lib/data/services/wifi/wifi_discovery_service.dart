@@ -18,12 +18,16 @@ enum WifiScoutStatus {
 class WifiPollResult {
   const WifiPollResult({
     this.discovery,
+    this.nearbyAps = const [],
+    this.isConnected = false,
     this.error,
     this.isPermissionBlocked = false,
     this.commandUsed = '',
   });
 
   final WifiApDiscovery? discovery;
+  final List<WifiNeighborAp> nearbyAps;
+  final bool isConnected;
   final String? error;
   final bool isPermissionBlocked;
   final String commandUsed;
@@ -55,6 +59,8 @@ class WifiDiscoveryService {
   final _discoveryController = StreamController<WifiApDiscovery>.broadcast();
   final _liveTelemetryController =
       StreamController<WifiApDiscovery>.broadcast();
+  final _nearbyApsController =
+      StreamController<List<WifiNeighborAp>>.broadcast();
   final _statusController = StreamController<WifiScoutStatus>.broadcast();
 
   /// Emits a new discovery on initial association or whenever BSSID changes (roaming).
@@ -63,6 +69,10 @@ class WifiDiscoveryService {
   /// Emits live telemetry on every successful poll (for Hero card RSSI/Tx/Rx refresh).
   Stream<WifiApDiscovery> get onLiveTelemetry =>
       _liveTelemetryController.stream;
+
+  /// Emits the latest list of visible nearby Access Points (works even when disconnected).
+  Stream<List<WifiNeighborAp>> get onNearbyApsUpdated =>
+      _nearbyApsController.stream;
 
   Stream<WifiScoutStatus> get onStatusChanged => _statusController.stream;
 
@@ -74,6 +84,19 @@ class WifiDiscoveryService {
 
   bool _isPermissionBlocked = false;
   bool get isPermissionBlocked => _isPermissionBlocked;
+
+  bool _isAssociated = false;
+  bool get isAssociated => _isAssociated;
+
+  List<WifiNeighborAp> get latestNearbyAps => List.unmodifiable(_cachedNeighbors);
+
+  void clearNearbyAps() {
+    _cachedNeighbors = const [];
+    _isAssociated = false;
+    if (!_nearbyApsController.isClosed) {
+      _nearbyApsController.add(const []);
+    }
+  }
 
   int _pollsCompleted = 0;
   int get pollsCompleted => _pollsCompleted;
@@ -174,6 +197,17 @@ class WifiDiscoveryService {
 
       _isPermissionBlocked = result.isPermissionBlocked;
       _lastError = result.error;
+      _isAssociated = result.discovery != null;
+
+      final effectiveNearby = result.nearbyAps.isNotEmpty
+          ? result.nearbyAps
+          : (result.discovery?.neighbors ?? _cachedNeighbors);
+      if (effectiveNearby.isNotEmpty) {
+        _cachedNeighbors = effectiveNearby;
+      }
+      if (!_nearbyApsController.isClosed) {
+        _nearbyApsController.add(List.unmodifiable(_cachedNeighbors));
+      }
 
       if (result.discovery != null) {
         final disc = result.discovery!;
@@ -250,7 +284,8 @@ class WifiDiscoveryService {
       }
     } catch (_) {}
 
-    // Enrich or fall back with nmcli
+    // Enrich or fall back with nmcli (also collects visible nearby APs when disconnected)
+    List<WifiNeighborAp> nmcliNearby = const [];
     try {
       final nmRes = await _processRunner('nmcli', [
         '-t',
@@ -264,6 +299,7 @@ class WifiDiscoveryService {
       ]);
       if (nmRes.exitCode == 0) {
         final nmOut = nmRes.stdout.toString();
+        nmcliNearby = parseLinuxNmcliNeighbors(nmOut);
         final nmDisc = parseLinuxNmcliWifi(
           nmOut,
           interfaceName: interfaceName,
@@ -284,8 +320,8 @@ class WifiDiscoveryService {
       }
     } catch (_) {}
 
-    // Periodic neighbor & Vendor-IE scan via `iw dev <iface> scan`
-    if (discovery != null && shouldScanNeighbors) {
+    // Periodic neighbor & Vendor-IE scan via `iw dev <iface> scan` (works even when disconnected)
+    if (shouldScanNeighbors || (discovery == null && nmcliNearby.isEmpty)) {
       try {
         final scanRes =
             await _processRunner('iw', ['dev', interfaceName, 'scan']);
@@ -293,7 +329,7 @@ class WifiDiscoveryService {
           _lastNeighborScanAt = DateTime.now();
           final scanned = parseLinuxIwScan(
             scanRes.stdout.toString(),
-            connectedBssid: discovery.normalizedBssid,
+            connectedBssid: discovery?.normalizedBssid,
           );
           if (scanned.isNotEmpty) {
             _cachedNeighbors = scanned;
@@ -302,10 +338,14 @@ class WifiDiscoveryService {
       } catch (_) {}
     }
 
+    if (nmcliNearby.isNotEmpty && _cachedNeighbors.isEmpty) {
+      _cachedNeighbors = nmcliNearby;
+    }
+
     if (discovery != null) {
       final neighbors = _cachedNeighbors.isNotEmpty
           ? _cachedNeighbors
-          : discovery.neighbors;
+          : (nmcliNearby.isNotEmpty ? nmcliNearby : discovery.neighbors);
       // Extract enterprise AP hostname from matching connected neighbor if available
       String? apName = discovery.apHostname;
       if (apName == null) {
@@ -324,14 +364,31 @@ class WifiDiscoveryService {
       );
       return WifiPollResult(
         discovery: discovery,
+        nearbyAps: neighbors,
+        isConnected: true,
         commandUsed: cmd,
       );
     }
 
+    // Disconnected survey mode: return visible nearby APs without error banner
+    final visible = nmcliNearby.isNotEmpty ? nmcliNearby : _cachedNeighbors;
+    if (visible.isNotEmpty) {
+      _cachedNeighbors = visible;
+      return WifiPollResult(
+        discovery: null,
+        nearbyAps: visible,
+        isConnected: false,
+        error: null,
+        commandUsed: 'nmcli dev wifi list ifname $interfaceName',
+      );
+    }
+
     return WifiPollResult(
+      nearbyAps: const [],
+      isConnected: false,
       error: rawOutput.toLowerCase().contains('not connected')
-          ? 'Wi-Fi adapter $interfaceName is not associated with an Access Point.'
-          : 'Waiting for Wi-Fi association on $interfaceName...',
+          ? 'Wi-Fi adapter $interfaceName is disconnected and no nearby Access Points were returned yet.'
+          : 'Waiting for Wi-Fi scan results on $interfaceName...',
       commandUsed: cmd,
     );
   }
@@ -349,26 +406,64 @@ class WifiDiscoveryService {
         interfaceName: interfaceName,
       );
 
-      if (parsed.discovery != null && shouldScanNeighbors) {
+      if (parsed.isPermissionBlocked) {
+        return parsed;
+      }
+
+      final shouldScan = shouldScanNeighbors ||
+          parsed.discovery == null ||
+          _cachedNeighbors.isEmpty;
+
+      if (shouldScan) {
         try {
           final scanRes = await _processRunner(
             'netsh',
             ['wlan', 'show', 'networks', 'mode=bssid'],
           );
+          final scanCombined = '${scanRes.stdout}\n${scanRes.stderr}';
+          final scanLower = scanCombined.toLowerCase();
+          if (scanLower.contains('location permission') ||
+              scanLower.contains('location services') ||
+              scanLower.contains('requires location') ||
+              scanLower.contains('access is denied')) {
+            return const WifiPollResult(
+              error:
+                  'Windows Location Services permission is required to scan Wi-Fi BSSIDs. '
+                  'Enable Settings → Privacy & security → Location → Let desktop apps access your location.',
+              isPermissionBlocked: true,
+              commandUsed: 'netsh wlan show networks mode=bssid',
+            );
+          }
+
           if (scanRes.exitCode == 0) {
             _lastNeighborScanAt = DateTime.now();
             _cachedNeighbors = parseWindowsNetshNetworks(
               scanRes.stdout.toString(),
-              connectedBssid: parsed.discovery!.normalizedBssid,
+              connectedBssid: parsed.discovery?.normalizedBssid,
             );
           }
         } catch (_) {}
       }
 
-      if (parsed.discovery != null && _cachedNeighbors.isNotEmpty) {
+      if (parsed.discovery != null) {
         return WifiPollResult(
-          discovery: parsed.discovery!.copyWith(neighbors: _cachedNeighbors),
+          discovery: _cachedNeighbors.isNotEmpty
+              ? parsed.discovery!.copyWith(neighbors: _cachedNeighbors)
+              : parsed.discovery,
+          nearbyAps: _cachedNeighbors,
+          isConnected: true,
           commandUsed: cmd,
+        );
+      }
+
+      // Disconnected survey mode on Windows: return nearby visible APs cleanly
+      if (_cachedNeighbors.isNotEmpty) {
+        return WifiPollResult(
+          discovery: null,
+          nearbyAps: _cachedNeighbors,
+          isConnected: false,
+          error: null,
+          commandUsed: 'netsh wlan show networks mode=bssid',
         );
       }
 
@@ -611,6 +706,54 @@ class WifiDiscoveryService {
 
     // Sort strongest signal first
     neighbors.sort((a, b) => (b.rssiDbm ?? -999).compareTo(a.rssiDbm ?? -999));
+    return neighbors;
+  }
+
+  /// Parses all visible APs from `nmcli -t -f ACTIVE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY dev wifi list`
+  /// even when the adapter is not connected (`ACTIVE == no` for every row).
+  static List<WifiNeighborAp> parseLinuxNmcliNeighbors(String output) {
+    final neighbors = <WifiNeighborAp>[];
+
+    for (final rawLine in output.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+
+      final fields = _splitNmcliEscapedLine(line);
+      if (fields.length < 8) continue;
+
+      final isActive = fields[0].toLowerCase() == 'yes';
+      final ssid = fields[1].isEmpty ? '<Hidden SSID>' : fields[1];
+      final bssidRaw = fields[2].replaceAll(r'\:', ':');
+      if (!SharedDevice.isValidMac(bssidRaw)) continue;
+      final bssid = SharedDevice.normalizeMac(bssidRaw);
+      final channel = int.tryParse(fields[3]);
+      final freqMatch = RegExp(r'(\d+)').firstMatch(fields[4]);
+      final freqMhz =
+          freqMatch != null ? int.tryParse(freqMatch.group(1)!) : null;
+      final signalPct = int.tryParse(fields[6]);
+      final security = fields[7].isEmpty ? 'Open' : fields[7];
+      final band = freqMhz != null
+          ? WifiBand.fromFrequencyMhz(freqMhz)
+          : WifiBand.fromChannel(channel);
+      final approxRssi =
+          signalPct != null ? ((signalPct / 2).round() - 100) : null;
+
+      neighbors.add(WifiNeighborAp(
+        bssid: bssid,
+        ssid: ssid,
+        band: band,
+        channel: channel,
+        frequencyMhz: freqMhz,
+        rssiDbm: approxRssi,
+        signalPercent: signalPct,
+        securityType: security,
+        isConnected: isActive,
+      ));
+    }
+
+    neighbors.sort(
+      (a, b) => (b.signalPercent ?? -1).compareTo(a.signalPercent ?? -1),
+    );
     return neighbors;
   }
 
@@ -1100,6 +1243,7 @@ class WifiDiscoveryService {
     _pollTimer?.cancel();
     _discoveryController.close();
     _liveTelemetryController.close();
+    _nearbyApsController.close();
     _statusController.close();
   }
 }

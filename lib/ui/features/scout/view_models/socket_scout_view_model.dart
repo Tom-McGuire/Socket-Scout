@@ -41,6 +41,7 @@ class SocketScoutViewModel extends ChangeNotifier {
   StreamSubscription<CaptureStatus>? _statusSub;
   StreamSubscription<WifiApDiscovery>? _wifiDiscoverySub;
   StreamSubscription<WifiApDiscovery>? _wifiLiveSub;
+  StreamSubscription<List<WifiNeighborAp>>? _wifiNearbySub;
   StreamSubscription<WifiScoutStatus>? _wifiStatusSub;
   Timer? _elapsedTimer;
   bool _isDisposed = false;
@@ -97,6 +98,17 @@ class SocketScoutViewModel extends ChangeNotifier {
   List<WifiApDiscovery> get wifiDiscoveries =>
       _repository.getFilteredWifi(filter: _filter);
 
+  List<WifiNeighborAp> get nearbyWifiAps {
+    final all = _repository.wifiService.latestNearbyAps;
+    if (!_filter.isActive) return all;
+    return all.where((ap) => _filter.matchesWifiNeighbor(ap)).toList();
+  }
+
+  int get totalNearbyWifiApsCount =>
+      _repository.wifiService.latestNearbyAps.length;
+
+  bool get isWifiAssociated => _repository.wifiService.isAssociated;
+
   int get totalDiscoveriesCount => _repository.inMemoryDiscoveries.length;
 
   int get totalWifiDiscoveriesCount =>
@@ -138,6 +150,10 @@ class SocketScoutViewModel extends ChangeNotifier {
       notifyListeners();
     });
 
+    _wifiNearbySub = _repository.wifiService.onNearbyApsUpdated.listen((_) {
+      notifyListeners();
+    });
+
     _statusSub = _repository.captureService.onStatusChanged.listen((status) {
       if (isWifiMode) return;
       final running = status == CaptureStatus.listening;
@@ -173,6 +189,21 @@ class SocketScoutViewModel extends ChangeNotifier {
     }
     if (_repository.inMemoryWifiDiscoveries.isNotEmpty) {
       _selectedWifiDiscovery = _repository.inMemoryWifiDiscoveries.first;
+    }
+
+    // Issue #6: Automatically import offline PCAP/PCAPNG when launched with --open-pcap
+    if (initialAdapterConfig?.hasOpenPcap == true) {
+      final pcapPath = initialAdapterConfig!.openPcapPath!.trim();
+      final file = File(pcapPath);
+      if (file.existsSync()) {
+        try {
+          await importPcapFile(file);
+        } catch (e) {
+          _lastError = 'Failed to import PCAP file "$pcapPath": $e';
+        }
+      } else {
+        _lastError = 'PCAP file not found: $pcapPath';
+      }
     }
 
     _isLoading = false;
@@ -376,6 +407,7 @@ class SocketScoutViewModel extends ChangeNotifier {
     _isDemoMode = false;
     if (isWifiMode) {
       _repository.clearWifiAll();
+      _repository.wifiService.clearNearbyAps();
       _selectedWifiDiscovery = null;
     } else {
       _repository.clearAll();
@@ -393,17 +425,35 @@ class SocketScoutViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  String exportCsv() => isWifiMode
-      ? ExportService.wifiToCsv(wifiDiscoveries)
-      : ExportService.toCsv(discoveries);
+  String exportCsv() {
+    if (isWifiMode) {
+      if (wifiDiscoveries.isNotEmpty) {
+        return ExportService.wifiToCsv(wifiDiscoveries);
+      }
+      return ExportService.wifiNeighborsToCsv(nearbyWifiAps);
+    }
+    return ExportService.toCsv(discoveries);
+  }
 
-  String exportJson() => isWifiMode
-      ? ExportService.wifiToJson(wifiDiscoveries)
-      : ExportService.toJson(discoveries);
+  String exportJson() {
+    if (isWifiMode) {
+      if (wifiDiscoveries.isNotEmpty) {
+        return ExportService.wifiToJson(wifiDiscoveries);
+      }
+      return ExportService.wifiNeighborsToJson(nearbyWifiAps);
+    }
+    return ExportService.toJson(discoveries);
+  }
 
-  String exportReport() => isWifiMode
-      ? ExportService.wifiToTextReport(wifiDiscoveries)
-      : ExportService.toTextReport(discoveries);
+  String exportReport() {
+    if (isWifiMode) {
+      if (wifiDiscoveries.isNotEmpty) {
+        return ExportService.wifiToTextReport(wifiDiscoveries);
+      }
+      return ExportService.wifiNeighborsToTextReport(nearbyWifiAps);
+    }
+    return ExportService.toTextReport(discoveries);
+  }
 
   @override
   void dispose() {
@@ -413,6 +463,7 @@ class SocketScoutViewModel extends ChangeNotifier {
     _statusSub?.cancel();
     _wifiDiscoverySub?.cancel();
     _wifiLiveSub?.cancel();
+    _wifiNearbySub?.cancel();
     _wifiStatusSub?.cancel();
     _repository.dispose();
     super.dispose();

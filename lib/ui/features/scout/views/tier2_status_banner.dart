@@ -89,12 +89,14 @@ class Tier2StatusBanner extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Text(
-                'SCOUTING WIFI ON ${vm.selectedAdapter?.name.toUpperCase() ?? 'INTERFACE'}',
+                latestWifi != null
+                    ? 'SCOUTING WIFI ON ${vm.selectedAdapter?.name.toUpperCase() ?? 'INTERFACE'}'
+                    : 'SCANNING NEARBY WIFI ON ${vm.selectedAdapter?.name.toUpperCase() ?? 'INTERFACE'} (NOT CONNECTED)',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.8,
-                  color: AppTheme.success,
+                  color: latestWifi != null ? AppTheme.success : AppTheme.warning,
                 ),
               ),
               const SizedBox(width: 12),
@@ -102,7 +104,7 @@ class Tier2StatusBanner extends StatelessWidget {
                 child: Text(
                   latestWifi != null
                       ? '•  SSID: ${latestWifi.ssid}  •  BSSID: ${latestWifi.normalizedBssid}  •  RSSI: ${latestWifi.formattedRssi}  •  Elapsed: $mins:$secs'
-                      : '•  Polling wireless association & RF telemetry  •  Elapsed: $mins:$secs  •  Polls: ${vm.wifiPollsCompleted}',
+                      : '•  ${vm.totalNearbyWifiApsCount} nearby APs visible  •  Waiting for connection  •  Elapsed: $mins:$secs  •  Polls: ${vm.wifiPollsCompleted}',
                   style: TextStyle(
                     fontSize: 11,
                     fontFamily: 'monospace',

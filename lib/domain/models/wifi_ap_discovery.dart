@@ -87,6 +87,76 @@ class WifiNeighborAp {
     return null;
   }
 
+  int? get effectiveSignalPercent {
+    if (signalPercent != null) return signalPercent!.clamp(0, 100);
+    if (rssiDbm == null) return null;
+    return ((rssiDbm! + 100) * 2).clamp(0, 100);
+  }
+
+  String get signalQualityLabel {
+    final rssi = rssiDbm;
+    if (rssi != null) {
+      if (rssi >= -55) return 'Excellent';
+      if (rssi >= -67) return 'Good';
+      if (rssi >= -75) return 'Fair';
+      return 'Weak';
+    }
+    final pct = signalPercent;
+    if (pct != null) {
+      if (pct >= 80) return 'Excellent';
+      if (pct >= 60) return 'Good';
+      if (pct >= 40) return 'Fair';
+      return 'Weak';
+    }
+    return 'Unknown';
+  }
+
+  String get formattedRssi {
+    if (rssiDbm != null && effectiveSignalPercent != null) {
+      return '$rssiDbm dBm (${effectiveSignalPercent!}%)';
+    }
+    if (rssiDbm != null) return '$rssiDbm dBm';
+    if (signalPercent != null) return '$signalPercent%';
+    return 'N/A';
+  }
+
+  String get formattedChannel {
+    final parts = <String>[];
+    if (channel != null) parts.add('Ch $channel');
+    if (band != WifiBand.unknown) parts.add(band.label);
+    if (parts.isEmpty && frequencyMhz != null) return '$frequencyMhz MHz';
+    return parts.isEmpty ? 'Unknown' : parts.join(' • ');
+  }
+
+  /// Resolves the best display name for this neighbor AP, prioritizing any custom name
+  /// configured in the Shared Device Database.
+  String get displayName {
+    if (SharedDeviceDatabase.instance.isInitialized) {
+      try {
+        final device =
+            SharedDeviceDatabase.instance.getDeviceByMac(normalizedBssid);
+        if (device != null && device.hasCustomName) {
+          return device.name;
+        }
+      } catch (_) {}
+    }
+    if (apHostname != null && apHostname!.trim().isNotEmpty) {
+      return apHostname!.trim();
+    }
+    return normalizedBssid;
+  }
+
+  bool get hasCustomName {
+    if (!SharedDeviceDatabase.instance.isInitialized) return false;
+    try {
+      final device =
+          SharedDeviceDatabase.instance.getDeviceByMac(normalizedBssid);
+      return device != null && device.hasCustomName;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Map<String, dynamic> toJson() => {
         'bssid': normalizedBssid,
         'ssid': ssid,
