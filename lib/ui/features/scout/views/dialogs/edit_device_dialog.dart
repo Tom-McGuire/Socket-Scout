@@ -318,8 +318,8 @@ class _EditDeviceDialogState extends State<EditDeviceDialog> {
       vendor: _vendorCtrl.text.trim().isNotEmpty ? _vendorCtrl.text.trim() : null,
       notes: _notesCtrl.text.trim().isNotEmpty ? _notesCtrl.text.trim() : null,
       sourceApp: 'socket_scout',
-      createdAt: widget.existing?.createdAt ?? DateTime.now(),
-      updatedAt: DateTime.now(),
+      createdAt: widget.existing?.createdAt ?? DateTime.now().toUtc(),
+      updatedAt: DateTime.now().toUtc(),
     );
 
     try {

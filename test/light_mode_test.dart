@@ -208,13 +208,19 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await SharedDeviceDatabase.instance.setThemeMode('dark');
+      final testDb = SharedDeviceDatabase(
+        notifyThrottleDuration: Duration.zero,
+      );
+      await testDb.init(dbPath: ':memory:');
+      addTearDown(testDb.close);
+
+      await testDb.setThemeMode('dark');
       AppTheme.applyThemeMode('dark');
 
       await tester.pumpWidget(
         SocketScoutApp(
           viewModel: viewModel,
-          database: SharedDeviceDatabase.instance,
+          database: testDb,
         ),
       );
       await tester.pumpAndSettle();
@@ -229,7 +235,7 @@ void main() {
       );
 
       // Simulate Net-App-Launcher toggling theme mode to 'light'
-      await SharedDeviceDatabase.instance.setThemeMode('light');
+      await testDb.setThemeMode('light');
       await tester.pumpAndSettle();
 
       expect(

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:socket_scout/data/services/capture/capture_service.dart';
 import 'package:socket_scout/data/services/generator/demo_l2_generator.dart';
 
 void main() {
@@ -46,6 +47,18 @@ void main() {
       expect(res3.length, equals(1));
       expect(res3.first.linkType, equals(1));
       expect(res3.first.data.length, equals(packet1.length));
+    });
+
+    test('CaptureService surfaces StreamingPcapParser desync as error state', () {
+      final service = CaptureService();
+      addTearDown(service.dispose);
+
+      // Feed corrupt non-PCAP magic bytes to trigger v1.1.0 onDesync
+      service.handleChunkForTest(Uint8List.fromList([0xDE, 0xAD, 0xBE, 0xEF]));
+
+      expect(service.isStreamDesynced, isTrue);
+      expect(service.status, CaptureStatus.error);
+      expect(service.lastError, contains('desynchronized'));
     });
   });
 }

@@ -198,8 +198,8 @@ class SwitchDiscoveryRepository {
         deviceType: 'switch', // Explicitly stored as switch for Net Route Scout
         notes: notes,
         sourceApp: 'socket_scout',
-        createdAt: existing?.createdAt ?? DateTime.now(),
-        updatedAt: DateTime.now(),
+        createdAt: existing?.createdAt ?? DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
       );
 
       _sharedDb.upsertDevice(device);
@@ -334,8 +334,8 @@ class SwitchDiscoveryRepository {
         deviceType: DeviceCategory.accessPoint.key, // 'ap'
         notes: notes,
         sourceApp: 'socket_scout',
-        createdAt: existing?.createdAt ?? DateTime.now(),
-        updatedAt: DateTime.now(),
+        createdAt: existing?.createdAt ?? DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
       );
 
       _sharedDb.upsertDevice(device);
@@ -385,12 +385,11 @@ class SwitchDiscoveryRepository {
     }
   }
 
-  /// Parses an imported PCAP or PCAPNG capture file.
+  /// Streams and parses an imported PCAP or PCAPNG capture file in constant memory.
   Future<int> importPcapFile(File file) async {
-    final rawPackets = PcapBinaryReader.parseFile(file);
     int imported = 0;
 
-    for (final pkt in rawPackets) {
+    await for (final pkt in PcapBinaryReader.readFile(file)) {
       final discovery = CaptureService.dissectRawFrame(
         pkt.data,
         timestamp: pkt.timestamp,

@@ -15,11 +15,18 @@ enum CaptureStatus {
 }
 
 class CaptureService {
+  CaptureService() {
+    _pcapParser = StreamingPcapParser(onDesync: _handleParserDesync);
+  }
+
   Process? _process;
   bool _intentionalStop = false;
   StreamSubscription<List<int>>? _stdoutSub;
   StreamSubscription<List<int>>? _stderrSub;
-  final StreamingPcapParser _pcapParser = StreamingPcapParser();
+  late final StreamingPcapParser _pcapParser;
+
+  bool get isStreamDesynced => _pcapParser.isDesynced;
+  String? get lastDesyncReason => _pcapParser.lastDesyncReason;
 
   final _discoveryController = StreamController<SwitchPortDiscovery>.broadcast();
   Stream<SwitchPortDiscovery> get onDiscovery => _discoveryController.stream;
@@ -141,7 +148,7 @@ class CaptureService {
             errText.contains('You don\'t have permission')) {
           _lastError =
               'Capture Permission Denied. Run with elevated privileges or execute:\n'
-              'sudo setcap cap_net_raw,cap_net_admin=eip $binary';
+              "sudo setcap cap_net_raw,cap_net_admin=eip '$binary'";
           _setStatus(CaptureStatus.error);
         } else if (errText.contains('No such device') ||
             errText.contains('That device is not up')) {
@@ -179,6 +186,28 @@ class CaptureService {
     }
   }
 
+  void _handleParserDesync(String reason, int streamByteOffset) {
+    debugPrint(
+      'CaptureService: PCAP stream desync at byte $streamByteOffset: $reason',
+    );
+    _lastError =
+        'Capture stream desynchronized at byte $streamByteOffset ($reason). '
+        'Capture stopped — click Start Listening to restart.';
+    _intentionalStop = true;
+    final proc = _process;
+    _process = null;
+    if (proc != null) {
+      try {
+        proc.kill(ProcessSignal.sigterm);
+      } catch (_) {}
+    }
+    unawaited(_stdoutSub?.cancel());
+    _stdoutSub = null;
+    unawaited(_stderrSub?.cancel());
+    _stderrSub = null;
+    _setStatus(CaptureStatus.error);
+  }
+
   void _handleDataChunk(List<int> chunk, String interfaceName) {
     try {
       final packets = _pcapParser.appendChunk(chunk);
@@ -196,6 +225,11 @@ class CaptureService {
     } catch (e) {
       debugPrint('Error parsing streaming pcap chunk: $e');
     }
+  }
+
+  @visibleForTesting
+  void handleChunkForTest(List<int> chunk, {String interfaceName = 'eth0'}) {
+    _handleDataChunk(chunk, interfaceName);
   }
 
   /// Dissects an arbitrary raw frame (used for live capture, file import, or demo data).
