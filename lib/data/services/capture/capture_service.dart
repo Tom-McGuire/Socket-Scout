@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'dart:typed_data';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import '../../../domain/models/switch_port_discovery.dart';
 import '../parser/cdp_dissector.dart';
 import '../parser/lldp_dissector.dart';
@@ -15,9 +15,12 @@ enum CaptureStatus {
 }
 
 class CaptureService {
-  CaptureService() {
+  CaptureService({this.onLog}) {
     _pcapParser = StreamingPcapParser(onDesync: _handleParserDesync);
   }
+
+  final void Function(String message)? onLog;
+  void _log(String message) => onLog?.call(message);
 
   Process? _process;
   bool _intentionalStop = false;
@@ -113,7 +116,7 @@ class CaptureService {
     }
 
     _generatedCommandLine = '$binary ${args.join(' ')}';
-    debugPrint('Executing capture: $_generatedCommandLine');
+    _log('Executing capture: $_generatedCommandLine');
 
     try {
       final spawnedProcess = await Process.start(binary, args);
@@ -124,13 +127,13 @@ class CaptureService {
         (chunk) => _handleDataChunk(chunk, interfaceName),
         onError: (e) {
           if (!_intentionalStop && _process == spawnedProcess) {
-            debugPrint('Capture stdout error: $e');
+            _log('Capture stdout error: $e');
             _lastError = 'Capture read error: $e';
             _setStatus(CaptureStatus.error);
           }
         },
         onDone: () {
-          debugPrint('Capture stdout closed.');
+          _log('Capture stdout closed.');
           if (!_intentionalStop &&
               _process == spawnedProcess &&
               _status == CaptureStatus.listening) {
@@ -142,7 +145,7 @@ class CaptureService {
       _stderrSub = spawnedProcess.stderr.listen((errBytes) {
         if (_intentionalStop || _process != spawnedProcess) return;
         final errText = String.fromCharCodes(errBytes);
-        debugPrint('Capture stderr: $errText');
+        _log('Capture stderr: $errText');
         if (errText.contains('permission') ||
             errText.contains('Operation not permitted') ||
             errText.contains('You don\'t have permission')) {
@@ -158,7 +161,7 @@ class CaptureService {
       });
 
       spawnedProcess.exitCode.then((code) {
-        debugPrint('Capture process exited with code $code');
+        _log('Capture process exited with code $code');
         if (_process == spawnedProcess && !_intentionalStop) {
           if (_status == CaptureStatus.listening) {
             // Signal codes: -15 (SIGTERM), -2 (SIGINT), -9 (SIGKILL), 143, 130, -1
@@ -187,7 +190,7 @@ class CaptureService {
   }
 
   void _handleParserDesync(String reason, int streamByteOffset) {
-    debugPrint(
+    _log(
       'CaptureService: PCAP stream desync at byte $streamByteOffset: $reason',
     );
     _lastError =
@@ -223,11 +226,10 @@ class CaptureService {
         }
       }
     } catch (e) {
-      debugPrint('Error parsing streaming pcap chunk: $e');
+      _log('Error parsing streaming pcap chunk: $e');
     }
   }
 
-  @visibleForTesting
   void handleChunkForTest(List<int> chunk, {String interfaceName = 'eth0'}) {
     _handleDataChunk(chunk, interfaceName);
   }
@@ -272,7 +274,6 @@ class CaptureService {
 
   void protectedSetStatus(CaptureStatus s) => _setStatus(s);
 
-  @visibleForTesting
   void emitDiscoveryForTest(SwitchPortDiscovery discovery) {
     _discoveryController.add(discovery);
   }

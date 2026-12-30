@@ -1,14 +1,18 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 import '../../../domain/models/discovery_filter.dart';
 import '../../../domain/models/switch_port_discovery.dart';
 import '../../../domain/models/wifi_ap_discovery.dart';
 
 class SwitchDatabaseService {
+  SwitchDatabaseService({this.onLog});
+
+  final void Function(String message)? onLog;
   Database? _db;
+
+  void _log(String msg) => onLog?.call(msg);
 
   Future<void> init({String? customPath}) async {
     if (_db != null) return;
@@ -17,8 +21,8 @@ class SwitchDatabaseService {
     if (customPath != null) {
       dbPath = customPath;
     } else {
-      final appDir = await getApplicationSupportDirectory();
-      dbPath = p.join(appDir.path, 'socket_scout.db');
+      final appDir = SuitePaths.appDataDir('socket-scout');
+      dbPath = p.join(appDir, 'socket_scout.db');
     }
 
     final file = File(dbPath);
@@ -157,7 +161,7 @@ class SwitchDatabaseService {
       ]);
       return _db!.lastInsertRowId;
     } catch (e) {
-      debugPrint('insertDiscovery error: $e');
+      _log('insertDiscovery error: $e');
       return -1;
     } finally {
       stmt.close();
@@ -221,7 +225,7 @@ class SwitchDatabaseService {
       final rows = _db!.select(sql, params);
       return rows.map((row) => SwitchPortDiscovery.fromMap(row)).toList();
     } catch (e) {
-      debugPrint('getDiscoveries error: $e');
+      _log('getDiscoveries error: $e');
       return [];
     }
   }
@@ -281,7 +285,7 @@ class SwitchDatabaseService {
       ]);
       return _db!.lastInsertRowId;
     } catch (e) {
-      debugPrint('insertWifiDiscovery error: $e');
+      _log('insertWifiDiscovery error: $e');
       return -1;
     } finally {
       stmt.close();
@@ -305,7 +309,7 @@ class SwitchDatabaseService {
       );
       return rows.map((row) => WifiApDiscovery.fromMap(row)).toList();
     } catch (e) {
-      debugPrint('getWifiDiscoveries error: $e');
+      _log('getWifiDiscoveries error: $e');
       return [];
     }
   }

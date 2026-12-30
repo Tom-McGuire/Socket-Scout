@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import '../../../domain/models/discovery_filter.dart';
 import '../../../domain/models/switch_port_discovery.dart';
 import '../../../domain/models/wifi_ap_discovery.dart';
@@ -17,14 +16,18 @@ class SwitchDiscoveryRepository {
     CaptureService? captureService,
     WifiDiscoveryService? wifiService,
     SharedDeviceDatabase? sharedDb,
-  })  : _dbService = dbService ?? SwitchDatabaseService(),
-        _captureService = captureService ?? CaptureService(),
+    this.onLog,
+  })  : _dbService = dbService ?? SwitchDatabaseService(onLog: onLog),
+        _captureService = captureService ?? CaptureService(onLog: onLog),
         _wifiService = wifiService ?? WifiDiscoveryService(),
         _sharedDb = sharedDb ?? SharedDeviceDatabase.instance {
     _captureSub = _captureService.onDiscovery.listen(_handleDiscovery);
     _wifiSub = _wifiService.onDiscovery.listen(_handleWifiDiscovery);
     _wifiLiveSub = _wifiService.onLiveTelemetry.listen(_handleWifiLiveTelemetry);
   }
+
+  final void Function(String message)? onLog;
+  void _log(String msg) => onLog?.call(msg);
 
   final SwitchDatabaseService _dbService;
   final CaptureService _captureService;
@@ -68,7 +71,7 @@ class SwitchDiscoveryRepository {
         await _sharedDb.init(dbPath: sharedDbPath);
       }
     } catch (e) {
-      debugPrint('SwitchDiscoveryRepository: sharedDb init warning: $e');
+      _log('SwitchDiscoveryRepository: sharedDb init warning: $e');
     }
     _reloadRecent();
     _syncAllExistingToSharedDatabase();
@@ -204,7 +207,7 @@ class SwitchDiscoveryRepository {
 
       _sharedDb.upsertDevice(device);
     } catch (e) {
-      debugPrint('SwitchDiscoveryRepository: shared DB upsert error: $e');
+      _log('SwitchDiscoveryRepository: shared DB upsert error: $e');
     }
   }
 
@@ -340,7 +343,7 @@ class SwitchDiscoveryRepository {
 
       _sharedDb.upsertDevice(device);
     } catch (e) {
-      debugPrint('SwitchDiscoveryRepository: Wi-Fi shared DB upsert error: $e');
+      _log('SwitchDiscoveryRepository: Wi-Fi shared DB upsert error: $e');
     }
   }
 

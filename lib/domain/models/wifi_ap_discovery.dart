@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 
 enum WifiBand {
   band24,

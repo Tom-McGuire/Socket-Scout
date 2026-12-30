@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import '../../../domain/models/wifi_ap_discovery.dart';
 
 typedef WifiProcessRunner = Future<ProcessResult> Function(
@@ -234,7 +233,6 @@ class WifiDiscoveryService {
       return result;
     } catch (e) {
       _lastError = 'Wi-Fi telemetry poll failed: $e';
-      debugPrint(_lastError);
       return WifiPollResult(error: _lastError);
     } finally {
       _isPolling = false;

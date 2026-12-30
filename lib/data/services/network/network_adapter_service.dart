@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import '../../../domain/models/network_adapter_info.dart';
 
 class _WindowsWifiInterfaceInfo {
@@ -55,8 +54,8 @@ class NetworkAdapterService {
           kind: kind,
         );
       }
-    } catch (e) {
-      debugPrint('NetworkInterface.list enumeration error: $e');
+    } catch (_) {
+      // Enumeration failed; continue with OS-specific probes
     }
 
     // 2. Discover unnumbered/disconnected physical adapters
@@ -88,9 +87,8 @@ class NetworkAdapterService {
             }
           }
         }
-      } catch (e) {
-        debugPrint('/sys/class/net enumeration error: $e');
-      }
+      // ignore: empty_catches
+      } catch (_) {}
     } else if (Platform.isWindows) {
       // Include disconnected Windows Wi-Fi adapters reported by `netsh wlan show interfaces`
       for (final wifi in osProbe.windowsInterfaces) {
@@ -178,8 +176,8 @@ class NetworkAdapterService {
           names.addAll(macDevices);
         }
       }
-    } catch (e) {
-      debugPrint('Wi-Fi adapter OS probe warning: $e');
+    } catch (_) {
+      // OS Wi-Fi probe unavailable on this host
     }
     return (
       wifiNames: names,
